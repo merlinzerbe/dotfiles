@@ -204,6 +204,7 @@ local mason_spec = {
       "oxlint",
       "phpactor",
       "phpcbf",
+      "yaml-language-server",
       "phpcs",
       "phpstan",
       "prettierd",
@@ -539,8 +540,19 @@ local lspconfig_spec = {
       }
     })
 
+    vim.lsp.config("yamlls", {
+      settings = {
+        redhat = {
+          telemetry = {
+            enabled = false,
+          },
+        },
+      },
+    })
+
     vim.lsp.enable({
       "ty",
+      "yamlls",
       "vtsls",
       "gopls",
       "ruff",
