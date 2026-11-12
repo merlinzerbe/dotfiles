@@ -434,8 +434,9 @@ local lspconfig_spec = {
       filetypes = { "go" },
       generator_opts = {
         command = "golangci-lint",
-        args = { "fmt", "--stdin" },
-        to_stdin = true,
+        args = { "fmt", "$FILENAME" },
+        to_temp_file = true,
+        from_temp_file = true,
         cwd = function(params)
           return vim.fs.dirname(params.bufname)
         end,
