@@ -195,8 +195,7 @@ local mason_spec = {
       "eslint_d",
       "gofumpt",
       "golangci-lint",
-      "golines",
-      "goimports",
+      "golangci-lint-langserver",
       "gopls",
       "json-lsp",
       "lua-language-server",
@@ -388,6 +387,17 @@ local lspconfig_spec = {
     vim.lsp.config("vtsls", vtsls_config)
     vim.lsp.config("vue_ls", {})
 
+    vim.lsp.config("golangci_lint_ls", {
+      init_options = {
+        command = {
+          "golangci-lint", "run",
+          -- "--fast-only",
+          "--output.json.path=stdout",
+          "--show-stats=false",
+        },
+      },
+    })
+
     local oxlint_config = {
       root_markers = {
         '.oxlintrc.json',
@@ -401,29 +411,8 @@ local lspconfig_spec = {
       },
     }
 
+
     vim.lsp.config("oxlint", oxlint_config)
-
-
-    local function find_go_modpath()
-      local results = vim.fs.find("go.mod", { upward = true })
-      if #results == 0 then
-        return nil
-      end
-
-      local file_path = results[1]
-      local file = io.open(file_path, "r")
-      if not file then
-        return nil
-      end
-
-      for line in file:lines() do
-        local module_name = line:match("^module%s+(.+)$")
-        file:close()
-        return module_name
-      end
-    end
-
-    local go_modpath = find_go_modpath()
 
     local null_ls = require("null-ls")
 
@@ -437,40 +426,34 @@ local lspconfig_spec = {
       })
     }
 
-    local gofumpt_source = null_ls.builtins.formatting.gofumpt
-    if go_modpath ~= nil then
-      -- gofumpt considers the modpath when grouping imports and we want to
-      -- have the same behavior whether calling gofumpt from inside vim or from
-      -- the cli, so we add the modpath manually
-      gofumpt_source = null_ls.builtins.formatting.gofumpt.with({
-        extra_args = { "-modpath", go_modpath },
-      })
-    end
+    local h = require("null-ls.helpers")
+
+    local golangci_fmt = h.make_builtin({
+      name = "golangci_lint_fmt",
+      method = null_ls.methods.FORMATTING,
+      filetypes = { "go" },
+      generator_opts = {
+        command = "golangci-lint",
+        args = { "fmt", "--stdin" },
+        to_stdin = true,
+        cwd = function(params)
+          return vim.fs.dirname(params.bufname)
+        end,
+      },
+      factory = h.formatter_factory,
+    })
+
 
     null_ls.setup({
       sources = {
         -- formatting for python (linting is handled by ruff lsp itself)
         require("none-ls.formatting.ruff"),
 
-        -- runs goimports and then formats while shortening long lines
-        null_ls.builtins.formatting.golines,
-
-
-        -- gofumpt does stricter formatting than gofmt
-        -- unfortunately we cannot use it as a base formatter for golines
-        -- https://github.com/segmentio/golines/issues/100
-        -- so we run it afterwards and format the file twice
-        gofumpt_source,
+        golangci_fmt,
 
         alloy_source,
 
         null_ls.builtins.formatting.opentofu_fmt,
-
-        null_ls.builtins.diagnostics.golangci_lint.with({
-          -- null_ls builtin config is for golangci-lint v1 so we need to
-          -- override the args for v2
-          args = { "run", "--fix=false", "--show-stats=false", "--output.json.path=stdout" },
-        }),
 
         -- format/autofix php files
         null_ls.builtins.formatting.phpcbf,
@@ -555,6 +538,7 @@ local lspconfig_spec = {
       "yamlls",
       "vtsls",
       "gopls",
+      "golangci_lint_ls",
       "ruff",
       "phpactor",
       "tinymist",
