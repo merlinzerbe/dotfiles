@@ -292,11 +292,11 @@ local treesitter_spec = {
 
     treesitter.install({
       "bash",
-      "gitcommit",
       "css",
       "diff",
       "dockerfile",
       "gdscript",
+      "gitcommit",
       "go",
       "hcl",
       "javascript",
