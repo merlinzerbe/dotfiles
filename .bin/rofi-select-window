@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-selected=$(i3-msg -t get_tree | jq -r '.. | objects | select(.title_format != null) | .title_format' | rofi -no-auto-select -dmenu -p 'focus')
-if [ -z "$selected" ]
-then
-	exit 1
-fi
+# Focus a window that was renamed with $mod+r (i3 title_format) via rofi.
+set -euo pipefail
 
-id=$(i3-msg -t get_tree | jq -r ".. | objects | select(.title_format == \"$selected\") | .id")
-if [ -z "$id" ]
-then
-	exit 1
-fi
+# one "<con_id><TAB><title>" line per renamed window, from a single tree query
+mapfile -t windows < <(
+	i3-msg -t get_tree |
+		jq -r '.. | objects | select(.title_format != null) | "\(.id)\t\(.title_format)"'
+)
+((${#windows[@]})) || exit 1
 
-i3-msg "[con_id=\"$id\"] focus"
+# show only the titles; -format i makes rofi print the index of the chosen line,
+# -no-custom prevents submitting free text (which would yield index -1)
+index=$(
+	printf '%s\n' "${windows[@]#*$'\t'}" |
+		rofi -dmenu -no-auto-select -no-custom -format i -p focus
+) || exit 1
+
+id=${windows[index]%%$'\t'*}
+i3-msg "[con_id=$id] focus" >/dev/null
