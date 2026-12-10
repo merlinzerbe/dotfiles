@@ -174,6 +174,19 @@ for _, lhs in ipairs({ 'grr', 'gra', 'grn', 'gri', 'grt', 'grx' }) do
 end
 pcall(vim.keymap.del, 'x', 'gra') -- code action also exists in visual mode
 
+
+-- treat containerfiles as dockerfiles since nvim does not recognize containerfiles
+vim.filetype.add({
+  filename = {
+    Containerfile = "dockerfile",
+    [".Containerfile"] = "dockerfile",
+  },
+  pattern = {
+    [".*%.Containerfile"] = "dockerfile",
+    ["Containerfile%..*"] = "dockerfile",
+  },
+})
+
 -- plugins
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
 if not vim.loop.fs_stat(lazypath) then
