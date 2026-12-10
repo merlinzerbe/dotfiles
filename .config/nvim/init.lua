@@ -305,7 +305,9 @@ local treesitter_spec = {
 
     treesitter.install({
       "bash",
+      "gitcommit",
       "css",
+      "diff",
       "dockerfile",
       "gdscript",
       "go",
@@ -324,6 +326,7 @@ local treesitter_spec = {
       "twig",
       "typescript",
       "vue",
+      "zsh",
     })
 
     vim.api.nvim_create_autocmd("FileType", {
