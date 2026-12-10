@@ -22,7 +22,7 @@
     background-color: @background;
     text-color: @foreground;
     spacing: 0;
-    font: "SauceCodePro Nerd Font Mono 12";
+    font: "SauceCodePro Nerd Font Mono 16";
 }
 #window {
     border: 1px;
