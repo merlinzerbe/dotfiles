@@ -5,3 +5,7 @@ configuration {
 }
 
 @theme "Apprentice"
+
+window {
+  width: 30%;
+}
