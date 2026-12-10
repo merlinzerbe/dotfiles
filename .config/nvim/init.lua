@@ -26,10 +26,10 @@ vim.opt.signcolumn = "number"                                             -- sho
 vim.opt.termguicolors = false                                             -- use cterm attributes instead of gui attributes for color scheme
 vim.opt.modeline = false                                                  -- do no parse vim options from comments in files
 vim.opt.guicursor:remove({ "t:block-blinkon500-blinkoff500-TermCursor" }) -- disable cursor blinking in embedded terminal
-vim.g.syntax = false                                                      -- disable regex based syntax highlighting, use treesitter instead
 vim.opt.shada:remove("r/tmp/")                                            -- include files in /tmp in oldfiles
 
 vim.cmd("set spelllang=de")
+vim.cmd("syntax off") -- disable regex based syntax highlighting, only highlight were we have treesitter
 
 vim.cmd.colorscheme("16term")
 
@@ -58,7 +58,6 @@ end, nore)
 k("n", "gE", function()
   vim.diagnostic.jump({ count = 1, float = true })
 end, nore)
-k("n", "<leader>e", vim.diagnostic.open_float, nore)
 k("n", "<leader>d", vim.diagnostic.setloclist, nore)
 k("n", "<leader>j", ":nohlsearch<cr>", nore) -- remove current search highlighting
 
@@ -125,8 +124,7 @@ vim.api.nvim_create_autocmd("BufRead", {
         local ft = vim.bo[opts.buf].filetype
         local last_known_line = vim.api.nvim_buf_get_mark(opts.buf, '"')[1]
         if
-            not (ft:match("commit") and ft:match("rebase"))
-            and last_known_line > 1
+            last_known_line > 1
             and last_known_line <= vim.api.nvim_buf_line_count(opts.buf)
         then
           vim.api.nvim_feedkeys([[g`"]], "nx", false)
