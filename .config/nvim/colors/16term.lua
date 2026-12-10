@@ -195,6 +195,9 @@ local highlights = {
   RenderMarkdownH5Bg = { link = "RenderMarkdownH1Bg" },
   RenderMarkdownH6Bg = { link = "RenderMarkdownH1Bg" },
 
+  RenderMarkdownCode = { ctermbg = c.black },
+  RenderMarkdownCodeInline = { ctermbg = c.black },
+
   diffAdded = { ctermfg = c.green },
   diffRemoved = { ctermfg = c.darkred },
 
