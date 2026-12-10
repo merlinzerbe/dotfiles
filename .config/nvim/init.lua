@@ -166,6 +166,14 @@ vim.api.nvim_create_autocmd({ "BufNewFile", "BufRead" }, {
 -- not in the official treesitter repo
 vim.treesitter.language.register("hcl", "alloy")
 
+
+-- drop default keybindings for lsp that start with gr because i use gr for find references
+-- if the bindings are not removed, nvim waits 1s before executing gr
+for _, lhs in ipairs({ 'grr', 'gra', 'grn', 'gri', 'grt', 'grx' }) do
+  pcall(vim.keymap.del, 'n', lhs)
+end
+pcall(vim.keymap.del, 'x', 'gra') -- code action also exists in visual mode
+
 -- plugins
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
 if not vim.loop.fs_stat(lazypath) then
