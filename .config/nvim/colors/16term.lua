@@ -172,6 +172,29 @@ local highlights = {
   DiagnosticSignHint = { ctermfg = c.gray, ctermbg = c.black },            -- Used for "Hint" signs in sign column.
   DiagnosticSignOk = {},                                                   -- Used for "Ok" signs in sign column.
 
+  Added = { ctermfg = c.green },
+  Removed = { ctermfg = c.darkred },
+  Changed = { ctermfg = c.magenta },
+
+  ["@diff.plus"] = { link = "Added" },
+  ["@diff.minus"] = { link = "Removed" },
+  ["@diff.delta"] = { link = "Changed" },
+
+  ["@markup.heading.1"] = { ctermfg = c.blue, cterm = { bold = true } },
+  ["@markup.heading.2"] = { ctermfg = c.cyan, cterm = { bold = true } },
+  ["@markup.heading.3"] = { ctermfg = c.green, cterm = { bold = true } },
+  ["@markup.heading.4"] = { ctermfg = c.yellow, cterm = { bold = true } },
+  ["@markup.heading.5"] = { ctermfg = c.magenta, cterm = { bold = true } },
+  ["@markup.heading.6"] = { ctermfg = c.gray, cterm = { bold = true } },
+
+  -- render-markdown.nvim
+  RenderMarkdownH1Bg = { ctermbg = c.black },
+  RenderMarkdownH2Bg = { link = "RenderMarkdownH1Bg" },
+  RenderMarkdownH3Bg = { link = "RenderMarkdownH1Bg" },
+  RenderMarkdownH4Bg = { link = "RenderMarkdownH1Bg" },
+  RenderMarkdownH5Bg = { link = "RenderMarkdownH1Bg" },
+  RenderMarkdownH6Bg = { link = "RenderMarkdownH1Bg" },
+
   diffAdded = { ctermfg = c.green },
   diffRemoved = { ctermfg = c.darkred },
 

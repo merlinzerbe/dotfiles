@@ -292,27 +292,49 @@ local treesitter_spec = {
 
     treesitter.install({
       "bash",
+      "cpp",
+      "c_sharp",
       "css",
       "diff",
       "dockerfile",
       "gdscript",
       "gitcommit",
+      "git_config",
+      "gitignore",
+      "git_rebase",
       "go",
+      "gomod",
+      "gosum",
       "hcl",
+      "html",
+      "ini",
+      "java",
       "javascript",
+      "jsdoc",
+      "json",
       "lua",
+      "luadoc",
+      "make",
       "markdown",
       "markdown_inline",
       "php",
       "python",
+      "rasi",
+      "regex",
       "rust",
+      "sql",
+      "ssh_config",
       "svelte",
       "templ",
       "terraform",
+      "toml",
       "tsx",
       "twig",
       "typescript",
+      "typst",
       "vue",
+      "xml",
+      "yaml",
       "zsh",
     })
 
@@ -609,21 +631,24 @@ local telescope_spec = {
   end,
 }
 
-local markdown_preview_spec = {
-  -- preview markdown files
-  "iamcco/markdown-preview.nvim",
-  cmd = { "MarkdownPreviewToggle", "MarkdownPreview", "MarkdownPreviewStop" },
+local render_markdown_spec = {
+  "MeanderingProgrammer/render-markdown.nvim",
+  dependencies = {
+    "nvim-treesitter/nvim-treesitter",
+    "nvim-tree/nvim-web-devicons",
+  },
   ft = { "markdown" },
-  build = function()
-    vim.cmd([[Lazy load markdown-preview.nvim]])
-    vim.fn["mkdp#util#install"]()
-  end,
+  opts = {
+    sign = {
+      enabled = false,
+    }
+  }
 }
 
 require("lazy").setup({
   cmp_spec,
   treesitter_spec,
-  markdown_preview_spec,
+  render_markdown_spec,
   telescope_spec,
   mason_spec,
   "justinmk/vim-dirvish",
