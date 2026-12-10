@@ -134,11 +134,11 @@ source /usr/share/fzf/completion.zsh
 # override completion with ** to use fd instead of find
 # from https://github.com/junegunn/fzf#settings
 _fzf_compgen_path() {
-fd --hidden --follow ${=FD_EXCLUDES} . "$1"
+	fd --hidden --follow ${=FD_EXCLUDES} . "$1"
 }
 
 _fzf_compgen_dir() {
-fd --type d --hidden --follow ${=FD_EXCLUDES} . "$1"
+	fd --type d --hidden --follow ${=FD_EXCLUDES} . "$1"
 }
 
 # prompt
