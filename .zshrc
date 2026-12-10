@@ -129,8 +129,8 @@ export FZF_CTRL_T_COMMAND="fd --type f --type d --hidden --follow ${FD_EXCLUDES}
 export FZF_CTRL_R_OPTS="--bind 'ctrl-y:execute-silent(echo -n {2..} | xclip -i -sel p -f | xclip -i -sel c)+abort'"
 
 # fzf history search and completion of files/directories
-source /usr/share/fzf/key-bindings.zsh
-source /usr/share/fzf/completion.zsh
+source <(fzf --zsh)
+
 # override completion with ** to use fd instead of find
 # from https://github.com/junegunn/fzf#settings
 _fzf_compgen_path() {
