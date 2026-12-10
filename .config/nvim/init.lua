@@ -108,9 +108,6 @@ vim.cmd("autocmd FileType gdscript                              setlocal ts=2 no
 vim.cmd("autocmd FileType go                                    setlocal ts=4 noet tw=80")
 vim.cmd("autocmd FileType python                                setlocal ts=4 et")
 
--- fix for php setting noautoindent which is annoying
-vim.cmd("autocmd FileType php                                   setlocal autoindent")
-
 -- abbreviations
 vim.cmd("iabbrev newvue <script setup lang='ts'><cr><cr></script><cr><cr><template><cr><cr></template>")
 
@@ -196,10 +193,7 @@ local mason_spec = {
     mason.setup()
     local tools = {
       "delve",
-      "deno",
       "djlint",
-      "eslint_d",
-      "gofumpt",
       "golangci-lint",
       "golangci-lint-langserver",
       "gopls",
@@ -207,16 +201,9 @@ local mason_spec = {
       "lua-language-server",
       "oxfmt",
       "oxlint",
-      "phpactor",
-      "phpcbf",
       "yaml-language-server",
-      "phpcs",
-      "phpstan",
-      "prettierd",
       "ruff",
-      "shellcheck",
       "shfmt",
-      "templ",
       "tinymist",
       "ty",
       "vtsls",
@@ -487,9 +474,6 @@ local lspconfig_spec = {
 
         null_ls.builtins.formatting.opentofu_fmt,
 
-        -- format/autofix php files
-        null_ls.builtins.formatting.phpcbf,
-
         -- format and lint twig templates
         null_ls.builtins.formatting.djlint.with({
           filetypes = { "twig" },
@@ -544,17 +528,6 @@ local lspconfig_spec = {
       },
     })
 
-    vim.lsp.config('phpactor', {
-      cmd = { 'phpactor', 'language-server' },
-      filetypes = { 'php' },
-      root_markers = { '.git', 'composer.json', '.phpactor.json', '.phpactor.yml' },
-      workspace_required = true,
-      settings = {
-        ["language_server_phpstan.enabled"] = true,
-        ["language_server_psalm.enabled"] = true,
-      }
-    })
-
     vim.lsp.config("yamlls", {
       settings = {
         redhat = {
@@ -572,7 +545,6 @@ local lspconfig_spec = {
       "gopls",
       "golangci_lint_ls",
       "ruff",
-      "phpactor",
       "tinymist",
       "lua_ls",
       "jsonls",
