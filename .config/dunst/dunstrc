@@ -12,7 +12,7 @@
     corner_radius = 5
 
     # formatting
-    font = Droid Sans Mono Nerd Font 16
+    font = SauceCodePro Nerd Font Mono 16
     separator_height = 1
     separator_color = frame
     horizontal_padding = 4

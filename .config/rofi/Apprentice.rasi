@@ -22,7 +22,7 @@
     background-color: @background;
     text-color: @foreground;
     spacing: 0;
-    font: "Droid Sans Mono 12";
+    font: "SauceCodePro Nerd Font Mono 12";
 }
 #window {
     border: 1px;
