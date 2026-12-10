@@ -30,7 +30,7 @@ _recdirs_chpwd() {
 	~/.bin/recdirs add
 }
 
-# alt-a - cd into the recent directory
+# alt-o - cd into the recent directory
 # adapted from fzf-cd-widget
 fzf-cdr-widget() {
   local cmd="recdirs get"
@@ -41,8 +41,8 @@ fzf-cdr-widget() {
     return 0
   fi
   cd "$dir"
-  unset dir # ensure this doesn't end up appearing in prompt expansion
   local ret=$?
+  unset dir # ensure this doesn't end up appearing in prompt expansion
   zle reset-prompt
   return $ret
 }
