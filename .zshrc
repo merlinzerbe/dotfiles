@@ -25,13 +25,6 @@ autoload -U add-zsh-hook
 
 zstyle ':completion:*' matcher-list '' 'm:{a-z}={A-Z}' '+m:{A-Z}={a-z}'
 
-# === environment check
-_has_x_session=0
-if [[ $(echo $DISPLAY) ]]
-then
-    _has_x_session=1
-fi
-
 # track recent directories
 _recdirs_chpwd() {
 	~/.bin/recdirs add
@@ -115,8 +108,8 @@ local paste_widgets=(
     vi-put-{before,after}
 )
 
-# only activate clipboard if we have xclip and an x session
-if [[ $_has_x_session ]]
+# only activate clipboard if we have an x session
+if [[ -n $DISPLAY ]]
 then
 	x11-clip-wrap-widgets copy $copy_widgets
 	x11-clip-wrap-widgets paste $paste_widgets
@@ -132,10 +125,9 @@ export FZF_DEFAULT_OPTS="--reverse"
 export FZF_ALT_C_COMMAND="fd --type d --hidden --follow ${FD_EXCLUDES}"
 export FZF_CTRL_T_COMMAND="fd --type f --type d --hidden --follow ${FD_EXCLUDES}"
 
-# copy to clipboard with ctrl-y if we have xclip
+# copy to clipboard with ctrl-y
 export FZF_CTRL_R_OPTS="--bind 'ctrl-y:execute-silent(echo -n {2..} | xclip -i -sel p -f | xclip -i -sel c)+abort'"
 
-then
 # fzf history search and completion of files/directories
 source /usr/share/fzf/key-bindings.zsh
 source /usr/share/fzf/completion.zsh
