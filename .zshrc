@@ -26,14 +26,6 @@ autoload -U add-zsh-hook
 zstyle ':completion:*' matcher-list '' 'm:{a-z}={A-Z}' '+m:{A-Z}={a-z}'
 
 # === environment check
-_has() {
-	type $1 &>/dev/null
-}
-
-_has_xclip=$(xhost &>/dev/null && _has xclip)
-_has_fd=$(_has fd)
-_has_fzf=$(_has fzf)
-_has_recdirs=$(_has recdirs)
 _has_x_session=0
 if [[ $(echo $DISPLAY) ]]
 then
@@ -62,12 +54,10 @@ fzf-cdr-widget() {
   return $ret
 }
 
-if [[ _has_recdirs ]]
-then
-	add-zsh-hook chpwd _recdirs_chpwd
-	zle     -N    fzf-cdr-widget
-	bindkey '\eo' fzf-cdr-widget
-fi
+# recdirs bindings
+add-zsh-hook chpwd _recdirs_chpwd
+zle     -N    fzf-cdr-widget
+bindkey '\eo' fzf-cdr-widget
 
 # === better vi mode ===
 # support for more text objects when in vi mode
@@ -126,7 +116,7 @@ local paste_widgets=(
 )
 
 # only activate clipboard if we have xclip and an x session
-if [[ $_has_xclip && $_has_x_session ]]
+if [[ $_has_x_session ]]
 then
 	x11-clip-wrap-widgets copy $copy_widgets
 	x11-clip-wrap-widgets paste $paste_widgets
@@ -135,37 +125,29 @@ fi
 
 
 # === fd options and search history with fzf
-if $_has_fd
+# load fzf for history search
+FD_EXCLUDES='--exclude .git'
+export FZF_DEFAULT_COMMAND="fd --type f --hidden --follow ${FD_EXCLUDES}"
+export FZF_DEFAULT_OPTS="--reverse"
+export FZF_ALT_C_COMMAND="fd --type d --hidden --follow ${FD_EXCLUDES}"
+export FZF_CTRL_T_COMMAND="fd --type f --type d --hidden --follow ${FD_EXCLUDES}"
+
+# copy to clipboard with ctrl-y if we have xclip
+export FZF_CTRL_R_OPTS="--bind 'ctrl-y:execute-silent(echo -n {2..} | xclip -i -sel p -f | xclip -i -sel c)+abort'"
+
 then
-	# load fzf for history search
-	FD_EXCLUDES='--exclude .git'
-	export FZF_DEFAULT_COMMAND="fd --type f --hidden --follow ${FD_EXCLUDES}"
-	export FZF_DEFAULT_OPTS="--reverse"
-	export FZF_ALT_C_COMMAND="fd --type d --hidden --follow ${FD_EXCLUDES}"
-	export FZF_CTRL_T_COMMAND="fd --type f --type d --hidden --follow ${FD_EXCLUDES}"
+# fzf history search and completion of files/directories
+source /usr/share/fzf/key-bindings.zsh
+source /usr/share/fzf/completion.zsh
+# override completion with ** to use fd instead of find
+# from https://github.com/junegunn/fzf#settings
+_fzf_compgen_path() {
+fd --hidden --follow ${=FD_EXCLUDES} . "$1"
+}
 
-	# copy to clipboard with ctrl-y if we have xclip
-	if $_has_xclip
-	then
-		export FZF_CTRL_R_OPTS="--bind 'ctrl-y:execute-silent(echo -n {2..} | xclip -i -sel p -f | xclip -i -sel c)+abort'"
-	fi
-fi
-
-if $_has_fzf
-	then
-	# fzf history search and completion of files/directories
-	source /usr/share/fzf/key-bindings.zsh
-	source /usr/share/fzf/completion.zsh
-	# override completion with ** to use fd instead of find
-	# from https://github.com/junegunn/fzf#settings
-	_fzf_compgen_path() {
-	fd --hidden --follow ${=FD_EXCLUDES} . "$1"
-	}
-
-	_fzf_compgen_dir() {
-	fd --type d --hidden --follow ${=FD_EXCLUDES} . "$1"
-	}
-fi
+_fzf_compgen_dir() {
+fd --type d --hidden --follow ${=FD_EXCLUDES} . "$1"
+}
 
 # prompt
 precmd() {
