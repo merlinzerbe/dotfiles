@@ -348,7 +348,6 @@ local lspconfig_spec = {
   "neovim/nvim-lspconfig",
   dependencies = {
     "nvimtools/none-ls.nvim",
-    "nvimtools/none-ls-extras.nvim",
     "nvim-telescope/telescope.nvim",
     {
       "ray-x/lsp_signature.nvim",
@@ -621,8 +620,6 @@ local lspconfig_spec = {
 
     null_ls.setup({
       sources = {
-        -- formatting for python (linting is handled by ruff lsp itself)
-        require("none-ls.formatting.ruff"),
 
         golangci_fmt,
         golangci_nolint,
@@ -855,6 +852,32 @@ require("lazy").setup({
   },
 })
 
+-- ruff: apply its lint fixes (e.g. splitting `import os, sys`) before it formats on save
+vim.api.nvim_create_autocmd("BufWritePre", {
+  pattern = "*.py",
+  group = vim.api.nvim_create_augroup("RuffFixOnSave", { clear = true }),
+  callback = function(ev)
+    local client = vim.lsp.get_clients({ name = "ruff", bufnr = ev.buf })[1]
+    if not client then
+      return
+    end
+
+    local params = vim.lsp.util.make_range_params(0, client.offset_encoding)
+    params.context = { only = { "source.fixAll.ruff" }, diagnostics = {} }
+    local result = client:request_sync("textDocument/codeAction", params, 1000, ev.buf)
+
+    for _, action in ipairs(result and result.result or {}) do
+      if not action.edit and client:supports_method("codeAction/resolve") then
+        local resolved = client:request_sync("codeAction/resolve", action, 1000, ev.buf)
+        action = resolved and resolved.result or action
+      end
+      if action.edit then
+        vim.lsp.util.apply_workspace_edit(action.edit, client.offset_encoding)
+      end
+    end
+  end,
+})
+
 -- autofixing for oxlint requires us to call the oxc.fixAll command manually
 vim.api.nvim_create_autocmd("BufWritePre", {
   pattern = { "*.js", "*.ts", "*.vue" },
@@ -881,7 +904,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
   callback = function(ev)
     local client = vim.lsp.get_client_by_id(ev.data.client_id)
 
-    local allowed_format_client_names = { "null-ls", "lua_ls", "oxfmt", "tinymist" }
+    local allowed_format_client_names = { "null-ls", "lua_ls", "oxfmt", "tinymist", "ruff" }
 
     -- check formatting support on save, not on attach: some servers (e.g. ruff) only
     -- register it dynamically after attaching. tinymist's dynamic registration does
