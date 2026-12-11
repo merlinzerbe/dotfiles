@@ -430,8 +430,6 @@ local lspconfig_spec = {
       },
     })
 
-
-
     vim.lsp.config("vtsls", vtsls_config)
     vim.lsp.config("vue_ls", {})
 
@@ -561,12 +559,73 @@ local lspconfig_spec = {
     }
 
 
+    -- go: add `//nolint:<linters> // ` above the current line, for the golangci-lint
+    -- linters reported on it. via <leader>ln or a code action, then type the reason
+    local function golangci_linters_on_line(bufnr, lnum)
+      local linters, seen = {}, {}
+      for _, d in ipairs(vim.diagnostic.get(bufnr, { lnum = lnum })) do
+        local ns = vim.diagnostic.get_namespace(d.namespace)
+        local name = d.source -- golangci-lint-langserver puts the linter name here
+        if ns and ns.name and ns.name:lower():find("golangci", 1, true)
+            and type(name) == "string" and name ~= "" and not seen[name] then
+          seen[name] = true
+          table.insert(linters, name)
+        end
+      end
+      return linters
+    end
+
+    -- inserts the comment above `row` (1-based), then insert mode to type the reason
+    local function insert_nolint(bufnr, row, linters)
+      local lnum = row - 1
+      local line = vim.api.nvim_buf_get_lines(bufnr, lnum, lnum + 1, false)[1] or ""
+      local comment = line:match("^%s*") .. "//nolint:" .. table.concat(linters, ",") .. " // "
+
+      vim.api.nvim_buf_set_lines(bufnr, lnum, lnum, false, { comment })
+      -- the new comment now occupies `row`; the original line moved down
+      vim.api.nvim_win_set_cursor(0, { row, #comment })
+      vim.cmd("startinsert!")
+    end
+
+    local function nolint_above()
+      local bufnr = vim.api.nvim_get_current_buf()
+      local row = vim.api.nvim_win_get_cursor(0)[1]
+      local linters = golangci_linters_on_line(bufnr, row - 1)
+      if #linters == 0 then
+        return vim.notify("No golangci-lint diagnostics on this line", vim.log.levels.INFO)
+      end
+      insert_nolint(bufnr, row, linters)
+    end
+
+    local golangci_nolint = {
+      name = "golangci_nolint",
+      method = null_ls.methods.CODE_ACTION,
+      filetypes = { "go" },
+      generator = {
+        fn = function(params)
+          local linters = golangci_linters_on_line(params.bufnr, params.row - 1)
+          if #linters == 0 then
+            return
+          end
+          return {
+            {
+              title = "Ignore " .. table.concat(linters, ", ") .. " for this line",
+              action = function()
+                insert_nolint(params.bufnr, params.row, linters)
+              end,
+            },
+          }
+        end,
+      },
+    }
+
     null_ls.setup({
       sources = {
         -- formatting for python (linting is handled by ruff lsp itself)
         require("none-ls.formatting.ruff"),
 
         golangci_fmt,
+        golangci_nolint,
 
         -- php: fix first, then format (order matters)
         mago_fix,
@@ -593,6 +652,17 @@ local lspconfig_spec = {
         -- c files
         null_ls.builtins.formatting.clang_format,
       },
+    })
+
+    vim.api.nvim_create_autocmd("FileType", {
+      group = vim.api.nvim_create_augroup("Nolint", { clear = true }),
+      pattern = "go",
+      callback = function(ev)
+        vim.keymap.set("n", "<leader>ln", nolint_above, {
+          buffer = ev.buf,
+          desc = "golangci-lint: nolint above line",
+        })
+      end,
     })
 
     local typst_font_paths_env = os.getenv("TYPST_FONT_PATHS")
@@ -855,6 +925,461 @@ vim.api.nvim_create_autocmd("LspAttach", {
     vmap("<leader>a", vim.lsp.buf.code_action)
   end,
 })
+
+-- fill a go struct literal (gopls "Fill Foo") or a ts/js object literal (vtsls) with
+-- all its properties set to zero values: <leader>cf, <C-f> in insert mode, or :FillStruct
+do
+  local M = {}
+
+  M.opts = {
+    keymaps = { n = "<leader>cf", i = "<C-f>" }, -- set a mode to false to skip it
+    -- TS: also fill optional (`foo?:`) properties. When false, the TS
+    -- "Add missing properties" quickfix is tried first (required props only).
+    include_optional = false,
+    -- print how long each LSP round-trip takes
+    debug = false,
+  }
+
+  local ms = vim.lsp.protocol.Methods
+  local Kind = vim.lsp.protocol.CompletionItemKind
+  local WARN = vim.log.levels.WARN
+
+  local function notify(msg, level)
+    vim.notify("fill: " .. msg, level or vim.log.levels.INFO)
+  end
+
+  local t0 = 0
+  local function trace(msg)
+    if M.opts.debug then
+      print(string.format("fill: %6.1f ms  %s", (vim.uv.hrtime() - t0) / 1e6, msg))
+    end
+  end
+
+  local function get_client(bufnr, names)
+    for _, name in ipairs(names) do
+      local c = vim.lsp.get_clients({ bufnr = bufnr, name = name })[1]
+      if c then return c end
+    end
+  end
+
+  -- Apply a code action, resolving it first if the server deferred the edit.
+  local function apply_action(client, action, bufnr)
+    local function run(a)
+      if a.edit then
+        vim.lsp.util.apply_workspace_edit(a.edit, client.offset_encoding)
+      end
+      if a.command then
+        -- CodeAction.command is a Command; a bare Command has command = "<string>"
+        local cmd = type(a.command) == "table" and a.command or a
+        client:exec_cmd(cmd, { bufnr = bufnr })
+      end
+      trace("applied")
+    end
+    if not action.edit and client:supports_method(ms.codeAction_resolve) then
+      trace("resolving " .. action.title)
+      client:request(ms.codeAction_resolve, action, function(err, resolved)
+        trace("resolved")
+        if err then return notify(err.message, vim.log.levels.ERROR) end
+        run(resolved or action)
+      end, bufnr)
+    else
+      run(action)
+    end
+  end
+
+  ---------------------------------------------------------------------------
+  -- Go: delegate to gopls' fillstruct code action
+  ---------------------------------------------------------------------------
+
+  local function fill_go(bufnr)
+    local client = get_client(bufnr, { "gopls" })
+    if not client then return notify("gopls not attached", WARN) end
+
+    local params = vim.lsp.util.make_range_params(0, client.offset_encoding)
+    params.context = {
+      only = { "refactor.rewrite.fillStruct", "refactor.rewrite" },
+      diagnostics = {},
+      triggerKind = 1, -- Invoked
+    }
+
+    client:request(ms.textDocument_codeAction, params, function(err, actions)
+      trace("gopls codeAction response")
+      if err then return notify(err.message, vim.log.levels.ERROR) end
+      actions = actions or {}
+      local pick
+      for _, a in ipairs(actions) do -- newer gopls: precise kind
+        if a.kind == "refactor.rewrite.fillStruct" then
+          pick = a; break
+        end
+      end
+      if not pick then -- older gopls: match on title, skip "Fill switch"
+        for _, a in ipairs(actions) do
+          if a.title:match("^Fill ") and not a.title:match("^Fill switch") then
+            pick = a; break
+          end
+        end
+      end
+      if not pick then return notify("no struct literal to fill here", WARN) end
+      apply_action(client, pick, bufnr)
+    end, bufnr)
+  end
+
+  ---------------------------------------------------------------------------
+  -- TypeScript: zero values from type strings
+  ---------------------------------------------------------------------------
+
+  -- split on `sep` at nesting depth 0 (ignores `=>`)
+  local function split_top(s, sep)
+    local parts, depth, start = {}, 0, 1
+    for i = 1, #s do
+      local c = s:sub(i, i)
+      if c == "(" or c == "[" or c == "{" or c == "<" then
+        depth = depth + 1
+      elseif c == ")" or c == "]" or c == "}" or (c == ">" and s:sub(i - 1, i - 1) ~= "=") then
+        depth = depth - 1
+      elseif c == sep and depth == 0 then
+        table.insert(parts, vim.trim(s:sub(start, i - 1)))
+        start = i + 1
+      end
+    end
+    table.insert(parts, vim.trim(s:sub(start)))
+    return vim.tbl_filter(function(p) return p ~= "" end, parts)
+  end
+
+  local SIMPLE = {
+    string = '""',
+    number = "0",
+    bigint = "0n",
+    boolean = "false",
+    any = "undefined",
+    unknown = "undefined",
+    undefined = "undefined",
+    void = "undefined",
+    null = "null",
+    object = "{}",
+    symbol = "Symbol()",
+    Date = "new Date()",
+    RegExp = "/(?:)/",
+  }
+
+  local function zero(t)
+    if not t then return "undefined" end
+    t = vim.trim(t)
+
+    local parts = split_top(t, "|")
+    if #parts > 1 then
+      if vim.tbl_contains(parts, "undefined") then return "undefined" end
+      if vim.tbl_contains(parts, "null") then return "null" end
+      return zero(parts[1]) -- e.g. "a" | "b" -> "a"
+    end
+    t = parts[1] or t
+
+    if SIMPLE[t] then return SIMPLE[t] end
+    -- literal types
+    if t:match('^".*"$') or t:match("^'.*'$") or t:match("^%-?[%d.]+n?$") or t == "true" or t == "false" then
+      return t
+    end
+    if t:match("^`") then return '""' end
+    if t:match("^readonly%s") then return zero((t:gsub("^readonly%s+", ""))) end
+    if t:match("%[%]$") or t:match("^Array<") or t:match("^ReadonlyArray<") then return "[]" end
+
+    local tuple = t:match("^%[(.*)%]$")
+    if tuple then
+      local vals = {}
+      for _, el in ipairs(split_top(tuple, ",")) do
+        if el:match("^%.%.%.") or el:match("%?$") or el:match("^[%w_$]+%?:") then break end -- rest/optional
+        el = el:gsub("^[%w_$]+%??:%s*", "")                                                 -- named tuple member
+        table.insert(vals, zero(el))
+      end
+      return "[" .. table.concat(vals, ", ") .. "]"
+    end
+
+    if (t:match("^%(") or t:match("^<")) and t:find("=>", 1, true) then return "() => {}" end
+    local inner = t:match("^%((.*)%)$")
+    if inner then return zero(inner) end
+
+    for _, ctor in ipairs({ "Map", "Set", "WeakMap", "WeakSet" }) do
+      if t == ctor or t:match("^" .. ctor .. "<") then return "new " .. ctor .. "()" end
+    end
+    local p = t:match("^Promise<(.*)>$")
+    if p then return "Promise.resolve(" .. zero(p) .. ")" end
+
+    return "{}" -- object types, Record<>, interfaces, unknown aliases
+  end
+
+  ---------------------------------------------------------------------------
+  -- TypeScript: locating the object literal
+  ---------------------------------------------------------------------------
+
+  local STOP = { program = true, statement_block = true, class_body = true }
+
+  local function statement_of(node)
+    while node:parent() and not STOP[node:parent():type()] do node = node:parent() end
+    return node
+  end
+
+  local function find_object(bufnr)
+    local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+    row = row - 1
+    local line = vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ""
+    -- insert mode puts the cursor past the last char; look at the last char instead
+    if col >= #line then col = math.max(#line - 1, 0) end
+
+    local ok, node = pcall(vim.treesitter.get_node, {
+      bufnr = bufnr, pos = { row, col }, ignore_injections = false,
+    })
+    if not ok or not node then return end
+    local n = node
+    while n do
+      if n:type() == "object" then return n end
+      n = n:parent()
+    end
+    -- cursor not inside braces (e.g. on `const x: Foo = {}`): take the first object in the statement
+    local function dfs(x)
+      if x:type() == "object" then return x end
+      for c in x:iter_children() do
+        local r = dfs(c)
+        if r then return r end
+      end
+    end
+    local stmt = statement_of(node)
+    if not stmt:parent() then return end -- reached the root: don't grab an unrelated object
+    return dfs(stmt)
+  end
+
+  ---------------------------------------------------------------------------
+  -- TypeScript strategy 1: "Add missing properties" quickfix
+  ---------------------------------------------------------------------------
+
+  local function before_or_eq(r1, c1, r2, c2)
+    return r1 < r2 or (r1 == r2 and c1 <= c2)
+  end
+
+  -- The TS error for `const x: Foo = {}` sits on `x`, not on the braces, so a
+  -- plain code_action() with the cursor inside `{}` never sees it. We collect the
+  -- diagnostics that belong to this object and pass them explicitly.
+  local function try_quickfix(client, bufnr, obj, cb)
+    local osr, osc = obj:range()
+    local parent = obj:parent() or obj
+    local psr, psc, per, pec = parent:range()
+
+    local namespaces = {
+      [vim.lsp.diagnostic.get_namespace(client.id, false)] = true,
+      [vim.lsp.diagnostic.get_namespace(client.id, true)] = true,
+    }
+
+    local diags = {}
+    for _, d in ipairs(vim.diagnostic.get(bufnr)) do
+      local lsp = d.user_data and d.user_data.lsp
+      if lsp and namespaces[d.namespace]
+          and before_or_eq(psr, psc, d.lnum, d.col) -- inside the parent node
+          and before_or_eq(d.end_lnum or d.lnum, d.end_col or d.col, per, pec)
+          and before_or_eq(d.lnum, d.col, osr, osc) -- but not from a nested object
+      then
+        table.insert(diags, lsp)
+      end
+    end
+    trace(#diags .. " diagnostic(s) for this object")
+    if #diags == 0 then return cb(false) end
+
+    local params = {
+      textDocument = vim.lsp.util.make_text_document_params(bufnr),
+      range = diags[1].range,
+      context = { only = { "quickfix" }, diagnostics = diags, triggerKind = 1 },
+    }
+    client:request(ms.textDocument_codeAction, params, function(err, actions)
+      trace("quickfix response")
+      if err then return cb(false) end
+      for _, a in ipairs(actions or {}) do
+        if a.title:match("^Add missing propert") or a.title:match("^Add missing attribute") then
+          apply_action(client, a, bufnr)
+          return cb(true)
+        end
+      end
+      cb(false)
+    end, bufnr)
+  end
+
+  ---------------------------------------------------------------------------
+  -- TypeScript strategy 2: ask for completions inside `{` and fill from them
+  ---------------------------------------------------------------------------
+
+  local function indent_unit()
+    return vim.bo.expandtab and string.rep(" ", vim.fn.shiftwidth()) or "\t"
+  end
+
+  local function insert_entries(bufnr, obj, entries)
+    local sr, sc, er, ec = obj:range()
+    local base = vim.api.nvim_buf_get_lines(bufnr, sr, sr + 1, false)[1]:match("^%s*")
+    local inner = base .. indent_unit()
+
+    local members = {}
+    for child in obj:iter_children() do
+      if child:named() and child:type() ~= "comment" then table.insert(members, child) end
+    end
+
+    -- `{}` -> expanded multi-line object
+    if #members == 0 then
+      local lines = { "{" }
+      for _, e in ipairs(entries) do table.insert(lines, inner .. e .. ",") end
+      table.insert(lines, base .. "}")
+      vim.api.nvim_buf_set_text(bufnr, sr, sc, er, ec, lines)
+      return
+    end
+
+    local last = members[#members]
+    local _, _, at_r, at_c = last:range()
+    local nxt = last:next_sibling()
+    local has_comma = nxt and nxt:type() == ","
+    if has_comma then _, _, at_r, at_c = nxt:range() end
+
+    -- `{ a: 1 }` -> `{ a: 1, b: 0 }`
+    if sr == er then
+      local text = (has_comma and " " or ", ") .. table.concat(entries, ", ")
+      vim.api.nvim_buf_set_text(bufnr, at_r, at_c, at_r, at_c, { text })
+      return
+    end
+
+    -- multi-line: new lines after the last member
+    local lines = { has_comma and "" or "," }
+    for _, e in ipairs(entries) do table.insert(lines, inner .. e .. ",") end
+    local rest = vim.api.nvim_buf_get_lines(bufnr, at_r, at_r + 1, false)[1]:sub(at_c + 1)
+    local ws = rest:match("^(%s*)}")
+    if ws then -- closing brace shares the line with the last member: give it its own line
+      table.insert(lines, base)
+      vim.api.nvim_buf_set_text(bufnr, at_r, at_c, at_r, at_c + #ws, lines)
+    else
+      vim.api.nvim_buf_set_text(bufnr, at_r, at_c, at_r, at_c, lines)
+    end
+  end
+
+  -- "(property) Foo.bar?: string" -> "string";  "(method) ..." -> "__method"
+  local function item_type(item)
+    local d = item.detail
+    if not d then return nil end
+    local kind, rest = d:match("^%(([%w ]+)%)%s*(.*)$")
+    if not kind then return nil end
+    if kind == "method" then return "__method" end
+    local _, colon_end = rest:find("%??:%s*")
+    return colon_end and rest:sub(colon_end + 1) or nil
+  end
+
+  local function is_optional(item)
+    return item.label:match("%?$") ~= nil or (item.detail or ""):match("^%([%w ]+%)%s*[^:(]-%?:") ~= nil
+  end
+
+  local function prop_name(item)
+    local name = item.label:gsub("%?$", "")
+    if not name:match("^[%a_$][%w_$]*$") and not name:match('^".*"$') and not name:match("^'.*'$") then
+      name = string.format("%q", name)
+    end
+    return name
+  end
+
+  local function fill_via_completion(client, bufnr, obj)
+    local row, col = obj:start() -- the `{`
+    local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+    local params = {
+      textDocument = vim.lsp.util.make_text_document_params(bufnr),
+      position = {
+        line = row,
+        character = vim.lsp.util.character_offset(bufnr, row, col + 1, client.offset_encoding),
+      },
+      context = { triggerKind = 1 },
+    }
+
+    client:request(ms.textDocument_completion, params, function(err, result)
+      trace("completion response")
+      if err then return notify(err.message, vim.log.levels.ERROR) end
+      local items = result and (result.items or result) or {}
+
+      local wanted, seen = {}, {}
+      for _, it in ipairs(items) do
+        if (it.kind == Kind.Property or it.kind == Kind.Field or it.kind == Kind.Method)
+            and not seen[it.label] then
+          seen[it.label] = true
+          table.insert(wanted, it)
+        end
+      end
+      if #wanted == 0 then return notify("no missing properties found", WARN) end
+
+      local resolved, pending = {}, #wanted
+      local function finish()
+        trace(#wanted .. " item(s) resolved")
+        if vim.api.nvim_buf_get_changedtick(bufnr) ~= tick then
+          return notify("buffer changed, aborting", WARN)
+        end
+        local entries = {}
+        for _, it in ipairs(resolved) do
+          if M.opts.include_optional or not is_optional(it) then
+            local ty = item_type(it)
+            local val = ty == "__method" and "() => {}" or zero(ty)
+            table.insert(entries, prop_name(it) .. ": " .. val)
+          end
+        end
+        if #entries == 0 then return notify("nothing to fill (only optional props left)") end
+        insert_entries(bufnr, obj, entries)
+      end
+
+      local can_resolve = client:supports_method(ms.completionItem_resolve)
+      for i, it in ipairs(wanted) do
+        local function done(r)
+          resolved[i] = r or it
+          pending = pending - 1
+          if pending == 0 then finish() end
+        end
+        if it.detail or not can_resolve then
+          done(it)
+        else
+          client:request(ms.completionItem_resolve, it, function(e, r) done(not e and r or nil) end, bufnr)
+        end
+      end
+    end, bufnr)
+  end
+
+  local function fill_ts(bufnr)
+    local client = get_client(bufnr, { "vtsls", "ts_ls", "tsserver", "vue_ls", "volar" })
+    if not client then return notify("vtsls not attached", WARN) end
+    local obj = find_object(bufnr)
+    if not obj then return notify("no object literal under cursor", WARN) end
+
+    if M.opts.include_optional then return fill_via_completion(client, bufnr, obj) end
+    try_quickfix(client, bufnr, obj, function(applied)
+      if not applied then fill_via_completion(client, bufnr, obj) end
+    end)
+  end
+
+  ---------------------------------------------------------------------------
+
+  local TS_FT = { typescript = true, typescriptreact = true, javascript = true, javascriptreact = true, vue = true }
+
+  function M.fill()
+    t0 = vim.uv.hrtime()
+    local bufnr = vim.api.nvim_get_current_buf()
+    local ft = vim.bo[bufnr].filetype
+    if ft == "go" then return fill_go(bufnr) end
+    if TS_FT[ft] then return fill_ts(bufnr) end
+    notify("unsupported filetype: " .. ft, WARN)
+  end
+
+  function M.setup(opts)
+    M.opts = vim.tbl_deep_extend("force", M.opts, opts or {})
+    vim.api.nvim_create_user_command("FillStruct", M.fill, { desc = "Fill struct / object literal" })
+    vim.api.nvim_create_autocmd("FileType", {
+      group = vim.api.nvim_create_augroup("FillStruct", { clear = true }),
+      pattern = { "go", "typescript", "typescriptreact", "javascript", "javascriptreact", "vue" },
+      callback = function(ev)
+        for mode, lhs in pairs(M.opts.keymaps) do
+          if lhs then
+            vim.keymap.set(mode, lhs, M.fill, { buffer = ev.buf, nowait = true, desc = "Fill struct / object literal" })
+          end
+        end
+      end,
+    })
+  end
+
+  M.setup({ include_optional = true })
+end
 
 local local_file = vim.fn.stdpath("config") .. "/local.lua"
 if vim.fn.filereadable(local_file) == 1 then
