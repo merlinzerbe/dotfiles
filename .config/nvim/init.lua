@@ -876,9 +876,10 @@ vim.api.nvim_create_autocmd("BufWritePre", {
   end,
 })
 
--- autofixing for oxlint requires us to call the oxc.fixAll command manually
+-- autofixing for oxlint requires us to call the oxc.fixAll command manually. it only
+-- applies safe fixes (fixKind only controls which fixes are offered as code actions).
+-- no file pattern: it runs wherever oxlint is attached (also tsx, jsx, mjs, svelte, astro)
 vim.api.nvim_create_autocmd("BufWritePre", {
-  pattern = { "*.js", "*.ts", "*.vue" },
   group = vim.api.nvim_create_augroup("OxlintFixOnSave", { clear = true }),
   callback = function(ev)
     local client = vim.lsp.get_clients({ name = "oxlint", bufnr = ev.buf })[1]
