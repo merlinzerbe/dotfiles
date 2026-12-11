@@ -403,6 +403,35 @@ local lspconfig_spec = {
       end,
     }
 
+    vim.lsp.config("gopls", {
+      commands = {
+        ["gopls.modify_tags"] = function(command, ctx)
+          local client = assert(vim.lsp.get_client_by_id(ctx.client_id))
+          local arguments = vim.deepcopy(command.arguments or {})
+          local tagArgs = arguments[1]
+
+          -- Only touch "add" requests that didn't specify a transform,
+          -- so "Remove struct tags" and explicit transforms pass through unchanged.
+          if tagArgs and tagArgs.Add and tagArgs.Add ~= ""
+              and (tagArgs.Transform == nil or tagArgs.Transform == "") then
+            tagArgs.Transform = "camelcase"
+          end
+
+          -- Send straight to the server; client:exec_cmd would loop back into this handler.
+          client:request("workspace/executeCommand", {
+            command = command.command,
+            arguments = arguments,
+          }, function(err)
+            if err then
+              vim.notify("gopls.modify_tags: " .. err.message, vim.log.levels.ERROR)
+            end
+          end, ctx.bufnr)
+        end,
+      },
+    })
+
+
+
     vim.lsp.config("vtsls", vtsls_config)
     vim.lsp.config("vue_ls", {})
 
