@@ -646,8 +646,6 @@ local lspconfig_spec = {
         -- bash scripts
         null_ls.builtins.formatting.shfmt,
 
-        -- c files
-        null_ls.builtins.formatting.clang_format,
       },
     })
 
@@ -904,7 +902,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
   callback = function(ev)
     local client = vim.lsp.get_client_by_id(ev.data.client_id)
 
-    local allowed_format_client_names = { "null-ls", "lua_ls", "oxfmt", "tinymist", "ruff" }
+    local allowed_format_client_names = { "null-ls", "lua_ls", "oxfmt", "tinymist", "ruff", "clangd" }
 
     -- check formatting support on save, not on attach: some servers (e.g. ruff) only
     -- register it dynamically after attaching. tinymist's dynamic registration does
