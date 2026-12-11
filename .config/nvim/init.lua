@@ -883,17 +883,20 @@ vim.api.nvim_create_autocmd("LspAttach", {
 
     local allowed_format_client_names = { "null-ls", "lua_ls", "oxfmt", "tinymist" }
 
-    -- tinymist uses dynamic registration which doesnt work with neovim
-    -- https://github.com/Myriad-Dreamin/tinymist/issues/2039
-    if (client:supports_method("textDocument/formatting", ev.buf) or client.name == "tinymist") and vim.tbl_contains(allowed_format_client_names, client.name) then
+    -- check formatting support on save, not on attach: some servers (e.g. ruff) only
+    -- register it dynamically after attaching. tinymist's dynamic registration does
+    -- not work with neovim at all: https://github.com/Myriad-Dreamin/tinymist/issues/2039
+    if vim.tbl_contains(allowed_format_client_names, client.name) then
       vim.api.nvim_create_autocmd("BufWritePre", {
         buffer = ev.buf,
         callback = function()
-          vim.lsp.buf.format({
-            filter = function(format_client)
-              return format_client.name == client.name
-            end
-          })
+          if client:supports_method("textDocument/formatting", ev.buf) or client.name == "tinymist" then
+            vim.lsp.buf.format({
+              filter = function(format_client)
+                return format_client.name == client.name
+              end
+            })
+          end
         end,
       })
     end
