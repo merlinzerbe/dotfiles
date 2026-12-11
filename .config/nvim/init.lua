@@ -455,17 +455,14 @@ local lspconfig_spec = {
       return vim.fs.root(params.bufname, { "mago.toml", "composer.json" })
     end
 
+    -- only the project's own mago, never a global one: without vendor/bin/mago
+    -- the project does not use mago, so nothing is fixed or formatted
     local function mago_command(params, done)
       local root = mago_root(params)
       local project_mago = root and root .. "/vendor/bin/mago"
-      if project_mago and vim.uv.fs_access(project_mago, "X") then
-        done(project_mago)
-      elseif vim.fn.executable("mago") == 1 then
-        done("mago")
-      else
-        done(nil) -- no mago available, skip
-      end
+      done(project_mago and vim.uv.fs_access(project_mago, "X") and project_mago or nil)
     end
+
 
     -- apply safe lint fixes. runs on a temp copy because `mago lint --fix`
     -- writes to disk, even with --stdin-input
@@ -509,7 +506,12 @@ local lspconfig_spec = {
         async = true,
         fn = function(params, done)
           local dir = vim.fs.dirname(params.bufname)
-          local tmp = string.format("%s/nvimfmt_%d_%s", dir, math.random(100000, 999999), vim.fs.basename(params.bufname))
+
+          -- "_" prefix: go tooling (gopls, go build) ignores the file. golangci-lint fmt
+          -- formats it, but silently skips files starting with "." (like none-ls' temp files)
+          local tmp = string.format("%s/_nvimfmt_%d_%s", dir, math.random(100000, 999999),
+            vim.fs.basename(params.bufname))
+
           vim.fn.writefile(params.content, tmp)
 
           vim.system({ "golangci-lint", "fmt", tmp }, { cwd = dir }, function(res)
@@ -606,7 +608,7 @@ local lspconfig_spec = {
     vim.lsp.config("phpantom_lsp", {
       handlers = (function()
         local function tidy(diagnostics, uri, client_id)
-          local bufnr = vim.uri_to_bufnr(uri)
+          local bufnr = vim.uri.to_buf(uri)
           local encoding = vim.lsp.get_client_by_id(client_id).offset_encoding
           for _, diagnostic in ipairs(diagnostics or {}) do
             -- mago's message continues with an annotation, notes and help text.
@@ -766,7 +768,7 @@ vim.api.nvim_create_autocmd("BufWritePre", {
 
     local result = client:request_sync("workspace/executeCommand", {
       command = "oxc.fixAll",
-      arguments = { { uri = vim.uri_from_bufnr(ev.buf) } },
+      arguments = { { uri = vim.uri.from_buf(ev.buf) } },
     }, 1000, ev.buf)
 
     if result and result.err then
