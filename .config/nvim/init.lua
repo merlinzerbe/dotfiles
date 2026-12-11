@@ -201,6 +201,7 @@ local mason_spec = {
       "lua-language-server",
       "oxfmt",
       "oxlint",
+      "phpantom_lsp",
       "yaml-language-server",
       "ruff",
       "shfmt",
@@ -446,21 +447,87 @@ local lspconfig_spec = {
 
     local h = require("null-ls.helpers")
 
-    local golangci_fmt = h.make_builtin({
-      name = "golangci_lint_fmt",
+
+    -- php: fix and format with the project's own mago (vendor/bin/mago via composer),
+    -- so the editor uses exactly the same version and mago.toml as ci.
+    -- diagnostics come from phpantom, which runs mago lint/analyze itself
+    local function mago_root(params)
+      return vim.fs.root(params.bufname, { "mago.toml", "composer.json" })
+    end
+
+    local function mago_command(params, done)
+      local root = mago_root(params)
+      local project_mago = root and root .. "/vendor/bin/mago"
+      if project_mago and vim.uv.fs_access(project_mago, "X") then
+        done(project_mago)
+      elseif vim.fn.executable("mago") == 1 then
+        done("mago")
+      else
+        done(nil) -- no mago available, skip
+      end
+    end
+
+    -- apply safe lint fixes. runs on a temp copy because `mago lint --fix`
+    -- writes to disk, even with --stdin-input
+    local mago_fix = h.make_builtin({
+      name = "mago_fix",
       method = null_ls.methods.FORMATTING,
-      filetypes = { "go" },
+      filetypes = { "php" },
       generator_opts = {
-        command = "golangci-lint",
-        args = { "fmt", "$FILENAME" },
+        command = "mago",
+        dynamic_command = mago_command, -- per call, a plain command function is only evaluated once
+        args = { "lint", "--fix", "$FILENAME" },
+        cwd = mago_root,
         to_temp_file = true,
         from_temp_file = true,
-        cwd = function(params)
-          return vim.fs.dirname(params.bufname)
-        end,
+        ignore_stderr = true,       -- mago logs INFO/WARN lines to stderr
+        check_exit_code = { 0, 1 }, -- 1 = unfixable issues remain, still fine here
       },
       factory = h.formatter_factory,
     })
+
+    local mago_fmt = h.make_builtin({
+      name = "mago_fmt",
+      method = null_ls.methods.FORMATTING,
+      filetypes = { "php" },
+      generator_opts = {
+        command = "mago",
+        dynamic_command = mago_command,
+        args = { "fmt", "--stdin-input", "--stdin-filepath", "$FILENAME" },
+        cwd = mago_root,
+        to_stdin = true,
+        ignore_stderr = true,
+      },
+      factory = h.formatter_factory,
+    })
+
+    local golangci_fmt = {
+      name = "golangci_lint_fmt",
+      method = null_ls.methods.FORMATTING,
+      filetypes = { "go" },
+      generator = {
+        async = true,
+        fn = function(params, done)
+          local dir = vim.fs.dirname(params.bufname)
+          local tmp = string.format("%s/nvimfmt_%d_%s", dir, math.random(100000, 999999), vim.fs.basename(params.bufname))
+          vim.fn.writefile(params.content, tmp)
+
+          vim.system({ "golangci-lint", "fmt", tmp }, { cwd = dir }, function(res)
+            local file = io.open(tmp, "r")
+            local text = file and file:read("a")
+            if file then
+              file:close()
+            end
+            os.remove(tmp)
+
+            if res.code ~= 0 or not text then
+              return done()
+            end
+            done({ { text = text } })
+          end)
+        end,
+      },
+    }
 
 
     null_ls.setup({
@@ -469,6 +536,10 @@ local lspconfig_spec = {
         require("none-ls.formatting.ruff"),
 
         golangci_fmt,
+
+        -- php: fix first, then format (order matters)
+        mago_fix,
+        mago_fmt,
 
         alloy_source,
 
@@ -528,6 +599,57 @@ local lspconfig_spec = {
       },
     })
 
+
+    -- phpantom runs mago lint/analyze itself and shows the results as diagnostics.
+    -- its built-in formatter is turned off: it embeds its own mago-formatter version,
+    -- formatting goes through none-ls with the project's mago instead (same as ci)
+    vim.lsp.config("phpantom_lsp", {
+      handlers = (function()
+        local function tidy(diagnostics, uri, client_id)
+          local bufnr = vim.uri_to_bufnr(uri)
+          local encoding = vim.lsp.get_client_by_id(client_id).offset_encoding
+          for _, diagnostic in ipairs(diagnostics or {}) do
+            -- mago's message continues with an annotation, notes and help text.
+            -- keep the first line, the full explanation is in `vendor/bin/mago lint/analyze`
+            if (diagnostic.source or ""):find("^mago") then
+              diagnostic.message = diagnostic.message:match("^[^\n]*")
+            end
+
+            -- mago marks some issues on a whole function or class (e.g. missing-return-type),
+            -- neovim would show them on every line of the body. keep only their first line
+            local start = diagnostic.range.start
+            if diagnostic.range["end"].line > start.line then
+              local line = vim.api.nvim_buf_is_loaded(bufnr)
+                  and vim.api.nvim_buf_get_lines(bufnr, start.line, start.line + 1, false)[1]
+              diagnostic.range["end"] = {
+                line = start.line,
+                character = line and vim.str_utfindex(line, encoding) or start.character,
+              }
+            end
+          end
+        end
+
+        return {
+          -- phpantom uses pull diagnostics (neovim asks for them)
+          ["textDocument/diagnostic"] = function(err, result, ctx)
+            if result and result.items then
+              tidy(result.items, ctx.params.textDocument.uri, ctx.client_id)
+            end
+            return vim.lsp.diagnostic.on_diagnostic(err, result, ctx)
+          end,
+          ["textDocument/publishDiagnostics"] = function(err, result, ctx)
+            tidy(result.diagnostics, result.uri, ctx.client_id)
+            return vim.lsp.diagnostic.on_publish_diagnostics(err, result, ctx)
+          end,
+        }
+      end)(),
+      on_attach = function(client)
+        client.server_capabilities.documentFormattingProvider = false
+        client.server_capabilities.documentRangeFormattingProvider = false
+      end,
+    })
+
+
     vim.lsp.config("yamlls", {
       settings = {
         redhat = {
@@ -545,6 +667,7 @@ local lspconfig_spec = {
       "gopls",
       "golangci_lint_ls",
       "ruff",
+      "phpantom_lsp",
       "tinymist",
       "lua_ls",
       "jsonls",

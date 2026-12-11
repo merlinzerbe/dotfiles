@@ -157,7 +157,7 @@ local highlights = {
   DiagnosticVirtualTextHint = {},                                          -- Used for "Hint" diagnostic virtual text.
   DiagnosticVirtualTextOk = {},                                            -- Used for "Ok" diagnostic virtual text.
   DiagnosticUnderlineError = { cterm = { underline = true }, sp = c.red }, -- Used to underline "Error" diagnostics.
-  DiagnosticUnderlineWarn = {},                                            -- Used to underline "Warn" diagnostics.
+  DiagnosticUnderlineWarn = { cterm = { underline = true } },              -- Used to underline "Warn" diagnostics.
   DiagnosticUnderlineInfo = {},                                            -- Used to underline "Info" diagnostics.
   DiagnosticUnderlineHint = {},                                            -- Used to underline "Hint" diagnostics.
   DiagnosticUnderlineOk = {},                                              -- Used to underline "Ok" diagnostics.
