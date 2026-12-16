@@ -29,7 +29,10 @@ vim.opt.guicursor:remove({ "t:block-blinkon500-blinkoff500-TermCursor" }) -- dis
 vim.opt.shada:remove("r/tmp/")                                            -- include files in /tmp in oldfiles
 
 vim.cmd("set spelllang=de")
-vim.cmd("syntax off") -- disable regex based syntax highlighting, only highlight were we have treesitter
+
+vim.cmd("syntax manual") -- no automatic regex syntax highlighting, only highlight where we have treesitter
+-- except dirvish: it hides the directory part of each path with a syntax rule
+vim.api.nvim_command("autocmd FileType dirvish setlocal syntax=dirvish")
 
 vim.cmd.colorscheme("16term")
 
