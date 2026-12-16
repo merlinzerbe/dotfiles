@@ -110,6 +110,7 @@ vim.cmd("autocmd FileType zsh                                   setlocal ts=4 no
 vim.cmd("autocmd FileType gdscript                              setlocal ts=2 noet")
 vim.cmd("autocmd FileType go                                    setlocal ts=4 noet tw=80")
 vim.cmd("autocmd FileType python                                setlocal ts=4 et")
+vim.cmd("autocmd FileType php                                   setlocal ts=4 et")
 
 -- abbreviations
 vim.cmd("iabbrev newvue <script setup lang='ts'><cr><cr></script><cr><cr><template><cr><cr></template>")
@@ -330,8 +331,10 @@ local treesitter_spec = {
     })
 
     vim.api.nvim_create_autocmd("FileType", {
-      callback = function()
-        pcall(vim.treesitter.start)
+      callback = function(ev)
+        if pcall(vim.treesitter.start) then
+          vim.bo[ev.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+        end
       end
     })
 
