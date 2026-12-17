@@ -828,24 +828,9 @@ local telescope_spec = {
   end,
 }
 
-local render_markdown_spec = {
-  "MeanderingProgrammer/render-markdown.nvim",
-  dependencies = {
-    "nvim-treesitter/nvim-treesitter",
-    "nvim-tree/nvim-web-devicons",
-  },
-  ft = { "markdown" },
-  opts = {
-    sign = {
-      enabled = false,
-    }
-  }
-}
-
 require("lazy").setup({
   cmp_spec,
   treesitter_spec,
-  render_markdown_spec,
   telescope_spec,
   mason_spec,
   "justinmk/vim-dirvish",
